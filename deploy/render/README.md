@@ -6,10 +6,12 @@ This deploys REA's documented Streamable HTTP MCP transport behind Render's HTTP
 
 1. In Render, choose **New → Blueprint** and connect `dev-app-craft/rea`.
 2. Select branch `deploy/render-mcp` and let Render read the root `render.yaml`.
-3. Create the service. Render generates `MCP_PATH_TOKEN`; do not publish or share it.
+3. Create the service. Render generates `MCP_PATH_TOKEN` (a base64 secret); do not publish or share it.
 4. Wait for the service to become healthy. Its base URL is shown in the Render dashboard.
-5. In Code ML AI, add this MCP server URL (replace the host with your Render service host):
-   `https://YOUR-SERVICE.onrender.com/mcp/YOUR_MCP_PATH_TOKEN`
+5. In Render's Shell (or any local Node.js terminal), convert the generated value to the URL-safe token with:
+   `node -e "console.log(Buffer.from(process.argv[1], 'base64').toString('base64url'))" 'PASTE_MCP_PATH_TOKEN_HERE'`
+6. In Code ML AI, add this MCP server URL (replace the host and token):
+   `https://YOUR-SERVICE.onrender.com/mcp/URL_SAFE_TOKEN`
 
 The token is a high-entropy secret embedded in the URL because some MCP connector forms accept only a server URL. Anyone who obtains the full URL can use the MCP endpoint; treat it like a password. Rotate `MCP_PATH_TOKEN` in Render if it is exposed, then update the connector URL.
 
