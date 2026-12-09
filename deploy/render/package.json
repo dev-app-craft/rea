@@ -1,10 +1,13 @@
 {
   "name": "rea-render-mcp-gateway",
   "private": true,
-  "version": "1.0.0",
+  "version": "1.0.1",
   "type": "module",
   "engines": {
     "node": ">=22.23.4"
+  },
+  "dependencies": {
+    "rea-agents": "7.0.0"
   },
   "scripts": {
     "start": "node server.mjs"
