@@ -3,6 +3,8 @@ import { createServer, request as httpRequest } from "node:http";
 import { connect } from "node:net";
 import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { readFile } from "node:fs/promises";
+import { handleWorkspaceRequest } from "./workspace.mjs";
 
 const HOST = "127.0.0.1";
 const PORT = Number(process.env.PORT || 10000);
@@ -52,13 +54,24 @@ function waitForPort(port, child, timeoutMs = 180_000) {
   });
 }
 
-const server = createServer((req, res) => {
+const server = createServer(async (req, res) => {
   const url = new URL(req.url || "/", "http://gateway.invalid");
 
   if (req.method === "GET" && url.pathname === "/healthz") {
     const status = ready ? 200 : 503;
     res.writeHead(status, { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" });
     res.end(ready ? "ok" : "starting");
+    return;
+  }
+
+  if (url.pathname === `/portal/${PATH_TOKEN}` && req.method === "GET") {
+    const page = await readFile(new URL("./portal.html", import.meta.url));
+    res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff", "content-security-policy": "default-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'" });
+    res.end(page);
+    return;
+  }
+  if (url.pathname.startsWith(`/api/${PATH_TOKEN}/`)) {
+    await handleWorkspaceRequest(req, res, url.pathname, PATH_TOKEN);
     return;
   }
 
