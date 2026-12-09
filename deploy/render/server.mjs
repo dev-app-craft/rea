@@ -6,10 +6,11 @@ const HOST = "127.0.0.1";
 const PORT = Number(process.env.PORT || 10000);
 const MCP_PORT = Number(process.env.MCP_INTERNAL_PORT || 8765);
 const REA_VERSION = process.env.REA_VERSION || "7.0.0";
-const PATH_TOKEN = process.env.MCP_PATH_TOKEN || "";
+const GENERATED_SECRET = process.env.MCP_PATH_TOKEN || "";
+const PATH_TOKEN = Buffer.from(GENERATED_SECRET, "base64").toString("base64url");
 
-if (!/^[A-Za-z0-9_-]{32,}$/.test(PATH_TOKEN)) {
-  throw new Error("MCP_PATH_TOKEN must be a generated URL-safe secret of at least 32 characters.");
+if (Buffer.from(GENERATED_SECRET, "base64").length < 32 || !/^[A-Za-z0-9_-]{43}$/.test(PATH_TOKEN)) {
+  throw new Error("MCP_PATH_TOKEN must be Render's generated base64 secret (at least 256 bits).");
 }
 
 const publicPath = `/mcp/${PATH_TOKEN}`;
