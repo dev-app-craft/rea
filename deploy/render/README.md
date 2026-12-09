@@ -22,3 +22,30 @@ Treat the complete URL as a password. Anyone who obtains it can use the MCP endp
 - REA runs on Render's remote filesystem. It cannot inspect files, applications, binaries, or processes that exist only on your phone or PC. Supported artifacts must be made available to the remote environment.
 - Provider-specific capabilities depend on the tools and operating-system integrations available in the Render container. MCP connectivity does not guarantee every REA analysis family is usable there.
 - The Free filesystem is ephemeral; do not rely on it for durable evidence or uploaded project storage.
+
+
+## Temporary project intake portal
+
+The same service now exposes a token-protected browser portal at:
+
+`https://YOUR-SERVICE.onrender.com/portal/URL_SAFE_TOKEN`
+
+The portal can stage:
+- GitHub repositories (public; private repositories require a read-only fine-grained token entered for that request)
+- ZIP source projects
+- APK/AAB archives (original artifact retained and archive contents inventoried)
+- EXE, DLL and other individual binary files (staged only; never executed)
+
+The portal returns the absolute workspace path. Paste that path into Code ML AI and ask REA to analyze it with the relevant tool. For JavaScript projects, use `analyze_javascript_application`. APK analysis uses `inspect_android_package` when the JADX/JDK prerequisites are configured. Native binary reverse engineering still requires a configured provider such as Ghidra, Hopper, IDA or Kuna; the portal does not install or emulate those tools.
+
+### Intake limits and safety
+
+- Maximum incoming archive/upload: 100 MiB.
+- Maximum expanded archive size: 250 MiB and 10,000 files.
+- Archive extraction rejects path traversal, symbolic links, special files and extreme compression ratios.
+- Uploaded APK/EXE/DLL files are not executed.
+- Workspaces are temporary under the instance temp directory and are expired after approximately 2 hours. Render Free instances can restart or sleep; the filesystem is ephemeral. Export results before the instance restarts.
+- Private GitHub tokens are used only for the archive request and are not written into workspace metadata or application logs. Use a fine-grained read-only token and revoke it after use.
+- The portal URL contains the same secret as the MCP URL. Treat it as a password; do not share screenshots containing it.
+
+This is an intake and workspace-staging layer, not a claim that every optional reverse-engineering provider is installed. Provider readiness must be checked separately before binary decompilation.
