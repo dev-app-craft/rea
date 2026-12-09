@@ -91,7 +91,11 @@ async function inventory(root, originalName) {
 }
 async function finish(ws, originalName, source, extraction) {
   const classification = await inventory(ws.directory, originalName);
-  const result = { id: ws.id, name: ws.name, source, createdAt: new Date().toISOString(), expiresAt: new Date(Date.now() + TTL).toISOString(), absolutePath: ws.directory, originalName, extraction, classification };
+  const ext = path.extname(originalName).toLowerCase();
+  const projectPath = source === "github" || (source === "upload" && ext === ".zip") ? path.join(ws.directory, "project") : null;
+  const artifactPath = source === "upload" && [".apk", ".aab", ".exe", ".dll", ".bin", ".elf", ".so", ".dylib"].includes(ext) ? path.join(ws.directory, originalName) : null;
+  const absolutePath = projectPath || artifactPath || ws.directory;
+  const result = { id: ws.id, name: ws.name, source, createdAt: new Date().toISOString(), expiresAt: new Date(Date.now() + TTL).toISOString(), workspacePath: ws.directory, absolutePath, projectPath, artifactPath, originalName, extraction, classification };
   await writeFile(path.join(ws.directory, ".rea-workspace.json"), JSON.stringify(result, null, 2), { mode: 0o600 });
   return result;
 }
