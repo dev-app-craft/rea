@@ -14,14 +14,16 @@ if (Buffer.from(GENERATED_SECRET, "base64").length < 32 || !/^[A-Za-z0-9_-]{43}$
 }
 
 const publicPath = `/mcp/${PATH_TOKEN}`;
+let ready = false;
 let stopping = false;
+let rea;
 
-function waitForPort(port, child, timeoutMs = 120_000) {
+function waitForPort(port, child, timeoutMs = 180_000) {
   const started = Date.now();
   return new Promise((resolve, reject) => {
     const attempt = () => {
-      if (child.exitCode !== null) {
-        reject(new Error(`REA exited during startup (code ${child.exitCode}).`));
+      if (child.exitCode !== null || child.signalCode !== null) {
+        reject(new Error(`REA exited during startup (code ${child.exitCode}, signal ${child.signalCode}).`));
         return;
       }
       const socket = connect({ host: HOST, port });
@@ -30,59 +32,47 @@ function waitForPort(port, child, timeoutMs = 120_000) {
         socket.destroy();
         resolve();
       });
-      socket.once("error", () => {
+      const retry = () => {
         socket.destroy();
         if (Date.now() - started > timeoutMs) {
           reject(new Error("Timed out waiting for the REA MCP listener."));
         } else {
           setTimeout(attempt, 400);
         }
-      });
-      socket.once("timeout", () => {
-        socket.destroy();
-        if (Date.now() - started > timeoutMs) {
-          reject(new Error("Timed out waiting for the REA MCP listener."));
-        } else {
-          setTimeout(attempt, 400);
-        }
-      });
+      };
+      socket.once("error", retry);
+      socket.once("timeout", retry);
     };
     attempt();
   });
 }
 
-const rea = spawn(
-  "npx",
-  ["--yes", `rea-agents@${REA_VERSION}`, "mcp", "--http", "--host", HOST, "--port", String(MCP_PORT)],
-  { stdio: ["ignore", "ignore", "pipe"], env: process.env },
-);
-
-rea.stderr.setEncoding("utf8");
-rea.stderr.on("data", (chunk) => {
-  for (const line of chunk.split("\n")) {
-    if (line.trim()) process.stderr.write(`[REA] ${line}\n`);
-  }
-});
-
-rea.once("error", (error) => {
-  console.error("Could not start REA:", error);
-  process.exitCode = 1;
-});
-
-await waitForPort(MCP_PORT, rea);
-
 const server = createServer((req, res) => {
   const url = new URL(req.url || "/", "http://gateway.invalid");
 
   if (req.method === "GET" && url.pathname === "/healthz") {
-    res.writeHead(200, { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" });
-    res.end("ok");
+    const status = ready ? 200 : 503;
+    res.writeHead(status, {
+      "content-type": "text/plain; charset=utf-8",
+      "cache-control": "no-store",
+    });
+    res.end(ready ? "ok" : "starting");
     return;
   }
 
   if (url.pathname !== publicPath) {
     res.writeHead(404, { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" });
     res.end("not found");
+    return;
+  }
+
+  if (!ready) {
+    res.writeHead(503, {
+      "content-type": "text/plain; charset=utf-8",
+      "retry-after": "5",
+      "cache-control": "no-store",
+    });
+    res.end("REA MCP is starting");
     return;
   }
 
@@ -117,18 +107,68 @@ const server = createServer((req, res) => {
   req.pipe(upstream);
 });
 
+// Bind Render's public port immediately. Render must see this listener while
+// the REA package runner downloads and starts the MCP process.
 server.listen(PORT, "0.0.0.0", () => {
-  console.log(`REA MCP gateway listening on port ${PORT}; public endpoint path is ${publicPath}`);
+  console.log(`REA MCP gateway bound to 0.0.0.0:${PORT}; waiting for REA.`);
+  startRea();
 });
 
-async function shutdown(signal) {
+function startRea() {
+  rea = spawn(
+    "npx",
+    ["--yes", `rea-agents@${REA_VERSION}`, "mcp", "--http", "--host", HOST, "--port", String(MCP_PORT)],
+    { stdio: ["ignore", "pipe", "pipe"], env: process.env },
+  );
+
+  rea.stdout.setEncoding("utf8");
+  rea.stdout.on("data", (chunk) => {
+    for (const line of chunk.split("\\n")) {
+      if (line.trim()) process.stdout.write(`[REA stdout] ${line}\\n`);
+    }
+  });
+
+  rea.stderr.setEncoding("utf8");
+  rea.stderr.on("data", (chunk) => {
+    for (const line of chunk.split("\\n")) {
+      if (line.trim()) process.stderr.write(`[REA stderr] ${line}\\n`);
+    }
+  });
+
+  rea.once("error", (error) => {
+    console.error("Could not start REA:", error);
+  });
+
+  rea.once("exit", (code, signal) => {
+    ready = false;
+    console.error(`REA process exited (code ${code}, signal ${signal}).`);
+    if (!stopping) process.exitCode = 1;
+  });
+
+  waitForPort(MCP_PORT, rea)
+    .then(() => {
+      if (!stopping && rea.exitCode === null && rea.signalCode === null) {
+        ready = true;
+        console.log(`REA MCP is ready on 127.0.0.1:${MCP_PORT}; public endpoint path is ${publicPath}`);
+      }
+    })
+    .catch((error) => {
+      console.error("REA MCP startup failed:", error.message);
+      if (!stopping) process.exit(1);
+    });
+}
+
+function shutdown(signal) {
   if (stopping) return;
   stopping = true;
+  ready = false;
   console.log(`Received ${signal}; shutting down.`);
   server.close();
-  rea.kill(signal === "SIGINT" ? "SIGINT" : "SIGTERM");
+  if (rea && rea.exitCode === null && rea.signalCode === null) {
+    rea.kill(signal === "SIGINT" ? "SIGINT" : "SIGTERM");
+  }
   setTimeout(() => process.exit(0), 8_000).unref();
 }
 
-process.on("SIGTERM", () => void shutdown("SIGTERM"));
-process.on("SIGINT", () => void shutdown("SIGINT"));
+process.on("SIGTERM", () => shutdown("SIGTERM"));
+process.on("SIGINT", () => shutdown("SIGINT"));
