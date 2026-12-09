@@ -19,7 +19,7 @@ function json(res, status, value) {
   res.end(JSON.stringify(value));
 }
 function safeName(value) {
-  return path.basename(String(value || "artifact.bin")).replace(/[^a-zA-Z0-9._-]/g, "_").slice(0, 100) || "artifact.bin";
+  return path.basename(String(value || "artifact.bin")).replace(/^\.+/, "").replace(/[^a-zA-Z0-9._-]/g, "_").slice(0, 100) || "artifact.bin";
 }
 async function bodyJson(req) {
   const chunks = []; let size = 0;
