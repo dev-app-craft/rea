@@ -1,8 +1,8 @@
 import { createWriteStream, existsSync } from "node:fs";
-import { mkdir, mkdtemp, readdir, rename, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, readdir, rename, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { randomUUID, timingSafeEqual } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { pipeline } from "node:stream/promises";
 import { Readable } from "node:stream";
 import Busboy from "busboy";
@@ -121,7 +121,7 @@ async function importGitHub(req) {
 }
 async function upload(req) {
   const ws = await newWorkspace("uploaded-project"), tmp = path.join(ws.directory, ".incoming");
-  let name = "upload.bin", seen = false;
+  let name = "upload.bin", seen = false, fileWrite = Promise.resolve();
   try {
     await new Promise((resolve, reject) => {
       const parser = Busboy({ headers: req.headers, limits: { files: 1, fileSize: MAX_UPLOAD } });
@@ -129,10 +129,11 @@ async function upload(req) {
         if (seen) { stream.resume(); return; }
         seen = true; name = safeName(info.filename);
         stream.on("limit", () => reject(new Error("Upload exceeds 100 MB.")));
-        pipeline(stream, createWriteStream(tmp, { flags: "wx", mode: 0o600 })).catch(reject);
+        fileWrite = pipeline(stream, createWriteStream(tmp, { flags: "wx", mode: 0o600 }));
       });
       parser.on("error", reject); parser.on("close", resolve); req.pipe(parser);
     });
+    await fileWrite;
     if (!seen || !existsSync(tmp)) throw new Error("Select one file.");
     const ext = path.extname(name).toLowerCase(); let extraction = null;
     if ([".zip", ".apk", ".aab"].includes(ext)) {
